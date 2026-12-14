@@ -1,0 +1,32 @@
+{
+  "name": "hydro-app",
+  "version": "5.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.45.4",
+    "next": "14.2.5",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^20.14.12",
+    "@types/react": "^18.3.3",
+    "typescript": "^5.5.4"
+  },
+  "description": "Hydro — a private, real-time messenger with production-grade voice/video calling, group calls and closed-app push notifications.",
+  "keywords": [
+    "messenger",
+    "webrtc",
+    "supabase",
+    "nextjs",
+    "realtime",
+    "chat",
+    "video-call",
+    "web-push"
+  ]
+}
