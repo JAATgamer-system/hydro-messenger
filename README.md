@@ -100,15 +100,86 @@ Postgres **Row-Level Security on every table**, membership-enforced queries, SEC
 
 ## 🏗 Architecture
 
-```text
- caller app ──insert──▶ calls row ──realtime──▶ callee app rings (in-app + OS)
-      │                                          │
-      └──▶ notify-call Edge Function ──Web Push──┘   (works with app CLOSED)
-                │                                      Accept / Decline
-                └──45s──▶ status-guarded "missed" + system note (single writer)
+### System overview
 
- media path:  A ◀──────── WebRTC mesh (STUN / optional TURN) ────────▶ B
-              └── group: every peer meshed via rtc-group-<callId> broadcast ──▶ C …
+```mermaid
+flowchart TB
+    subgraph Browser["Next.js app — the browser"]
+        UI["Liquid Glass UI<br/>chat · settings · calls"]
+        SW["Service Worker<br/>push + Accept / Decline actions"]
+        RTC["WebRTC engine<br/>STUN always · TURN via env"]
+    end
+
+    subgraph SB["Supabase project"]
+        Auth["Auth<br/>email + password sessions"]
+        RT["Realtime channels<br/>messages · typing · receipts · rtc-signal"]
+        DB[("Postgres<br/>RLS on every table")]
+        FN["Edge Function<br/>notify-call"]
+        PUSH["Web Push<br/>VAPID keys"]
+    end
+
+    UI <-->|"sign in / session"| Auth
+    UI <-->|"send · react · edit"| RT
+    RT <--> DB
+    UI -->|"INSERT calls (offer)"| DB
+    DB -->|"call row change"| RT
+    RT -->|"ring trigger"| FN
+    FN -->|"caller JWT → targets RPC"| DB
+    FN -->|"encrypted push payload"| PUSH
+    PUSH --> SW
+    SW -->|"Accept / Decline / Open"| UI
+    RTC <-->|"audio · video · SFU-less mesh"| Peer["Other peers<br/>1-to-1 or ≤ 8 in groups"]
+```
+
+### Call lifecycle — the full ring flow
+
+```mermaid
+sequenceDiagram
+    participant A as Caller
+    participant DB as calls table
+    participant FN as notify-call fn
+    participant P as Web Push
+    participant B as Callee browser
+    participant W as WebRTC mesh
+
+    A->>DB: INSERT call row (SDP offer, chat_id)
+    DB-->>B: Realtime INSERT → in-app ringtone
+    A->>FN: invoke(call_id, caller JWT)
+    FN->>DB: verify caller owns the call (RLS)
+    FN->>P: push ring — tag call-id, TTL 120s
+    P-->>B: OS notification: Accept / Decline
+    alt Accept
+        B->>DB: UPDATE status = accepted
+        B->>A: answer SDP + ICE candidates
+        A->>W: connect peer-to-peer
+        W-->>A: getStats() every 2s → Good / Fair / Weak
+        Note over A,B: switch camera · speaker · ICE-restart on drift
+    else Decline
+        B->>DB: UPDATE status = declined
+        DB-->>A: Realtime → "call declined"
+    else No answer after 45s
+        FN->>DB: UPDATE missed (single writer, status-guarded)
+        FN->>DB: INSERT system note into the chat
+    end
+```
+
+### Message lifecycle — send to read receipts
+
+```mermaid
+sequenceDiagram
+    participant S as Sender
+    participant RT as Realtime
+    participant DB as Postgres (RLS)
+    participant C as Recipient
+
+    S->>DB: INSERT message (must be chat member)
+    DB-->>RT: WAL → changes feed
+    RT-->>C: new message event (≤ ~100 ms)
+    C->>C: render bubble, play sound
+    C->>DB: UPDATE last_read (read receipt)
+    C-->>RT: broadcast typing / recording
+    RT-->>S: ticks ✓✓ · typing dots
+    Note over S,C: replies · reactions · forwards · edits ride the same pipe
 ```
 
 ---
