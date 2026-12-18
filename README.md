@@ -3,13 +3,13 @@
 <img src="docs/banner.svg" alt="Hydro — Private Messenger" width="100%">
 
 [![CI](https://github.com/JAATgamer-system/hydro-messenger/actions/workflows/ci.yml/badge.svg)](https://github.com/JAATgamer-system/hydro-messenger/actions/workflows/ci.yml)
-[![version](https://img.shields.io/badge/version-5.2.0-22d3ee?style=flat-square&labelColor=12314f)](https://neon-messenger-seven.vercel.app)
+[![version](https://img.shields.io/badge/version-5.3.0-22d3ee?style=flat-square&labelColor=12314f)](https://neon-messenger-seven.vercel.app)
 [![Next.js](https://img.shields.io/badge/Next.js-14.2-000000?style=flat-square&logo=next.js&logoColor=white)](https://nextjs.org)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.5-3178c6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org)
 [![Supabase](https://img.shields.io/badge/Supabase-Postgres%20%C2%B7%20Realtime%20%C2%B7%20RLS-3fcf8e?style=flat-square&logo=supabase&logoColor=white)](https://supabase.com)
 [![WebRTC](https://img.shields.io/badge/WebRTC-peer--to--peer-ff6b35?style=flat-square&logo=webrtc&logoColor=white)](https://webrtc.org)
 [![license](https://img.shields.io/badge/license-MIT-22d3ee?style=flat-square&labelColor=12314f)](LICENSE)
-[![tests](https://img.shields.io/badge/tests-17%20suites%20%E2%9C%93%20355%20asserts-34d399?style=flat-square&labelColor=12314f)](#-testing)
+[![tests](https://img.shields.io/badge/tests-18%20suites%20%E2%9C%93%20365%20asserts-34d399?style=flat-square&labelColor=12314f)](#-testing)
 
 **🌐 Live demo → [neon-messenger-seven.vercel.app](https://neon-messenger-seven.vercel.app)**
 
@@ -213,7 +213,7 @@ npm run build      # production build (tsc-clean)
 
 ## 🧪 Testing
 
-A Playwright battery runs against a **production build** — last full run: **17/17 suites green · 355 assertions · 0 failures**.
+A Playwright battery runs against a **production build** — last full run: **18/18 suites green · 365 assertions · 0 failures**.
 
 | Suite | ✅ | Covers |
 |---|---:|---|
@@ -222,6 +222,7 @@ A Playwright battery runs against a **production build** — last full run: **17
 | `call-extras-e2e` | 15 | quality HUD, switch camera, speaker routing |
 | `notify-call-e2e` | 10 | Edge Function 45 s flow, single-writer missed notes |
 | `push-e2e` | 8 | subscription lifecycle in `push_subscriptions` |
+| `delivery-e2e` | 10 | delivery ticks, offline queue flush, drag & drop |
 | +12 more suites | 296 | auth, RLS, notifications, settings, UI, upgrade flows |
 
 Every push to `main` re-verifies the build via **GitHub Actions** → badge above stays honest.

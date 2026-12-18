@@ -1,9 +1,9 @@
 {
-  "version": "5.2.0",
+  "version": "5.3.0",
   "notes": [
-    "Messages now appear instantly — sent bubbles show up the moment you press Enter, with a graceful restore if the network hiccups",
-    "File uploads show a live spinner on the send button so you always know when Hydro is working",
-    "Smoother everywhere: message pop-in animation, tactile press feedback, keyboard focus rings, and IME-safe Enter (Chinese/Japanese/Korean input)",
-    "Jump-to-latest now glides instead of snapping"
+    "Delivery you can see — ticks now show the whole journey: clock while queued, single tick sent, double tick delivered, blue double tick read",
+    "Offline queue — send with no connection and your message waits politely, then flies out the instant you're back (it even survives a reload)",
+    "Drag & drop — drop images and files straight into the conversation",
+    "Faster, safer database — new delivery-tracking table locked down with row-level security, fresh performance indexes, and an automatic expired-message cleaner"
   ]
 }

@@ -59,6 +59,8 @@ interface AppState {
   lastSeenMap: Record<string, string>;
   readingChatId: string | null;
   messageReads: Record<string, string[]>;
+  messageDeliveries: Record<string, string[]>;
+  queuedIds: string[];
   connStatus: 'ok' | 'reconnecting';
   uploading: string | null;
   screen: { id: string; data?: unknown } | null;
@@ -99,7 +101,7 @@ interface AppState {
   setActiveChat: (chatId: string | null) => void;
   openChatWith: (userId: string) => Promise<string | null>;
   loadMoreMessages: () => Promise<void>;
-  sendMessage: (chatId: string, content: string, opts?: { replyTo?: string; type?: Message['type']; forwardedFrom?: string }) => Promise<boolean>;
+  sendMessage: (chatId: string, content: string, opts?: { replyTo?: string; type?: Message['type']; forwardedFrom?: string; tmpId?: string; skipOptimistic?: boolean; createdAt?: string }) => Promise<boolean>;
   sendFile: (chatId: string, file: File, replyTo?: string) => Promise<boolean>;
   markRead: (chatId: string) => void;
   sendTyping: (chatId: string) => void;
@@ -152,6 +154,15 @@ interface AppState {
   retryMediaGuide: () => Promise<void>;
 }
 
+/** A message waiting for the network to come back (offline queue). */
+interface QueuedMsg {
+  tmpId: string;
+  chat_id: string;
+  content: string;
+  replyTo?: string;
+  created_at: string;
+}
+
 const Ctx = createContext<AppState | null>(null);
 
 const RT_CONFIG: RTCConfiguration = {
@@ -176,6 +187,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [lastSeenMap, setLastSeenMap] = useState<Record<string, string>>({});
   const [readingChatId, setReadingChatId] = useState<string | null>(null);
   const [messageReads, setMessageReads] = useState<Record<string, string[]>>({});
+  const [messageDeliveries, setMessageDeliveries] = useState<Record<string, string[]>>({});
+  const [offlineQueue, setOfflineQueue] = useState<QueuedMsg[]>(() => {
+    try {
+      const raw = localStorage.getItem('zangi-offline-queue');
+      const v = raw ? JSON.parse(raw) : [];
+      return Array.isArray(v) ? (v as QueuedMsg[]) : [];
+    } catch { return []; }
+  });
+  const offlineQueueRef = useRef<QueuedMsg[]>(offlineQueue);
+  offlineQueueRef.current = offlineQueue;
+  const queuedIds = offlineQueue.map((q) => q.tmpId);
+  useEffect(() => {
+    try { localStorage.setItem('zangi-offline-queue', JSON.stringify(offlineQueue)); } catch { /* ignore */ }
+  }, [offlineQueue]);
   const [connStatus, setConnStatus] = useState<'ok' | 'reconnecting'>('ok');
   const [uploading, setUploading] = useState<string | null>(null);
   const [screen, setScreen] = useState<{ id: string; data?: unknown } | null>(null);
@@ -630,6 +655,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
+  const fetchDeliveriesFor = useCallback(async (ids: string[]) => {
+    if (!ids.length) return;
+    const { data: rows } = await supabase
+      .from('message_deliveries')
+      .select('message_id,user_id')
+      .in('message_id', ids);
+    if (!rows?.length) return;
+    setMessageDeliveries((prev) => {
+      const next = { ...prev };
+      rows.forEach((r: any) => {
+        const arr = new Set(next[r.message_id] || []);
+        arr.add(r.user_id);
+        next[r.message_id] = Array.from(arr);
+      });
+      return next;
+    });
+  }, []);
+
   const loadHistory = useCallback(async (chatId: string) => {
     const { data } = await supabase
       .from('messages')
@@ -638,7 +681,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       .order('created_at', { ascending: false })
       .limit(MSG_PAGE);
     const list = ((data || []) as Message[]).slice().reverse();
-    setMessages(list);
+    // re-surface anything still waiting in the offline queue
+    const uidQ = meRef.current?.id;
+    const queuedMsgs: Message[] = uidQ ? offlineQueue.filter((q) => q.chat_id === chatId).map((q) => ({
+      id: q.tmpId, chat_id: chatId, sender_id: uidQ, content: q.content, type: 'text' as const,
+      file_url: null, file_name: null, file_size: null, reply_to: q.replyTo || null,
+      reactions: {}, edited: false, deleted_for_everyone: false, expires_at: null,
+      created_at: q.created_at,
+    })) : [];
+    const merged = queuedMsgs.length
+      ? [...list, ...queuedMsgs].sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime())
+      : list;
+    setMessages(merged);
     setMessagesChatId(chatId);
     const ids = list.map((m) => m.sender_id);
     if (ids.length) {
@@ -650,9 +704,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
     const uidMe = meRef.current?.id;
     if (uidMe) {
-      fetchReadsFor(list.filter((m) => m.sender_id === uidMe).map((m) => m.id));
+      const mineIds = list.filter((m) => m.sender_id === uidMe).map((m) => m.id);
+      fetchReadsFor(mineIds);
+      fetchDeliveriesFor(mineIds);
+      // device just received these — mark them delivered
+      const theirs = list.filter((m) => m.sender_id !== uidMe && m.type !== 'system');
+      if (theirs.length) {
+        supabase.from('message_deliveries')
+          .upsert(theirs.map((m) => ({ message_id: m.id, user_id: uidMe })),
+            { onConflict: 'message_id,user_id', ignoreDuplicates: true })
+          .then(() => {});
+      }
     }
-  }, [cacheProfiles, fetchReadsFor]);
+  }, [cacheProfiles, fetchReadsFor, fetchDeliveriesFor, offlineQueue]);
 
   useEffect(() => {
     if (activeChatId && me) {
@@ -684,37 +748,49 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
       const uidMe = meRef.current?.id;
       if (uidMe) {
-        fetchReadsFor(older.filter((m) => m.sender_id === uidMe).map((m) => m.id));
+        const mineIds = older.filter((m) => m.sender_id === uidMe).map((m) => m.id);
+        fetchReadsFor(mineIds);
+        fetchDeliveriesFor(mineIds);
+        const theirs = older.filter((m) => m.sender_id !== uidMe && m.type !== 'system');
+        if (theirs.length) {
+          supabase.from('message_deliveries')
+            .upsert(theirs.map((m) => ({ message_id: m.id, user_id: uidMe })),
+              { onConflict: 'message_id,user_id', ignoreDuplicates: true })
+            .then(() => {});
+        }
       }
     }
-  }, [messages, messagesChatId, cacheProfiles, fetchReadsFor]);
+  }, [messages, messagesChatId, cacheProfiles, fetchReadsFor, fetchDeliveriesFor]);
 
   const sendMessage = useCallback(async (
     chatId: string,
     content: string,
-    opts: { replyTo?: string; type?: Message['type']; forwardedFrom?: string } = {},
+    opts: { replyTo?: string; type?: Message['type']; forwardedFrom?: string; tmpId?: string; skipOptimistic?: boolean; createdAt?: string } = {},
   ): Promise<boolean> => {
     const user = meRef.current;
     if (!user || !content.trim()) return false;
     const body = content.trim();
+    const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
     // Optimistic bubble: appears instantly, then reconciled (or rolled back)
     // after the round-trip — a message is never lost, never double-shown.
-    const tmpId = `tmp-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    const tmpId = opts.tmpId || `tmp-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
     const tmp: Message = {
       id: tmpId, chat_id: chatId, sender_id: user.id, content: body,
       type: opts.type || 'text', file_url: null, file_name: null, file_size: null,
       reply_to: opts.replyTo || null, reactions: {}, edited: false,
       deleted_for_everyone: false, expires_at: null,
-      forwarded_from: opts.forwardedFrom || null, created_at: new Date().toISOString(),
+      forwarded_from: opts.forwardedFrom || null,
+      created_at: opts.createdAt || new Date().toISOString(),
     };
-    if (activeChatRef.current === chatId) setMessages((prev) => (prev ? [...prev, tmp] : [tmp]));
+    const showing = activeChatRef.current === chatId;
+    if (!opts.skipOptimistic && showing) setMessages((prev) => (prev ? [...prev, tmp] : [tmp]));
     // optimistic sidebar preview + rollback snapshot
     const prevIt = chatsRef.current.find((it) => it.chat.id === chatId);
     const prevLast: Message | null = prevIt?.lastMessage || null;
     const prevAt: string | null = prevIt?.chat.last_message_at || null;
-    setChats((prev) => {
+    const applyPreview = (m: Message) => setChats((prev) => {
       const next = prev.map((it) => (it.chat.id === chatId
-        ? { ...it, lastMessage: tmp, chat: { ...it.chat, last_message_at: tmp.created_at } } : it));
+        ? { ...it, lastMessage: m, chat: { ...it.chat, last_message_at: m.created_at } } : it));
       next.sort((a, b) => {
         if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
         return new Date(b.chat.last_message_at || b.chat.created_at).getTime()
@@ -722,6 +798,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       });
       return next;
     });
+    applyPreview(tmp);
+    const enqueue = () => setOfflineQueue((prev) => (prev.some((q) => q.tmpId === tmpId) ? prev
+      : [...prev, { tmpId, chat_id: chatId, content: body, replyTo: opts.replyTo || undefined, created_at: tmp.created_at }]));
+    const queueToast = () => showToast('\ud83d\udfe3 Offline \u2014 message queued, it\u2019ll send when you\u2019re back');
+    if (offline) {
+      enqueue();
+      queueToast();
+      return true;
+    }
     const { data: inserted, error } = await supabase.from('messages').insert({
       chat_id: chatId,
       sender_id: user.id,
@@ -731,16 +816,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       forwarded_from: opts.forwardedFrom || null,
     }).select().single();
     if (error) {
-      // roll back the optimistic bubble, restore the preview, keep the draft
-      if (activeChatRef.current === chatId) {
-        setMessages((prev) => (prev || []).filter((m) => m.id !== tmpId));
+      const netFail = typeof navigator !== 'undefined' && (!navigator.onLine
+        || /fetch|network|Failed to fetch|timeout|AbortError/i.test(error.message || ''));
+      if (netFail) {
+        // connection died mid-send — keep the bubble, park it in the queue
+        enqueue();
+        queueToast();
+        return true;
       }
+      // hard failure: roll back bubble + preview, drop any queue entry
+      setOfflineQueue((prev) => prev.filter((q) => q.tmpId !== tmpId));
+      if (showing) setMessages((prev) => (prev || []).filter((m) => m.id !== tmpId));
       setChats((prev) => prev.map((it) => (it.chat.id === chatId
         ? { ...it, lastMessage: prevLast, chat: { ...it.chat, last_message_at: prevAt || it.chat.last_message_at } } : it)));
       showToast("\u26a0\ufe0f Couldn\u2019t send \u2014 your message was restored");
       return false;
     }
     const msg = inserted as Message;
+    setOfflineQueue((prev) => prev.filter((q) => q.tmpId !== tmpId));
     if (activeChatRef.current === chatId) {
       setMessages((prev) => {
         if (!prev) return [msg];
@@ -749,18 +842,26 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return [...next, msg];
       });
     }
-    setChats((prev) => {
-      const next = prev.map((it) => (it.chat.id === chatId
-        ? { ...it, lastMessage: msg, chat: { ...it.chat, last_message_at: msg.created_at } } : it));
-      next.sort((a, b) => {
-        if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
-        return new Date(b.chat.last_message_at || b.chat.created_at).getTime()
-          - new Date(a.chat.last_message_at || a.chat.created_at).getTime();
-      });
-      return next;
-    });
+    applyPreview(msg);
     return true;
   }, [showToast]);
+
+  /** Send everything parked while offline, in order, one chat at a time. */
+  const flushOfflineQueue = useCallback(async () => {
+    const items = [...offlineQueueRef.current];
+    if (!items.length) return;
+    let sent = 0;
+    for (const it of items) {
+      const ok = await sendMessage(it.chat_id, it.content, {
+        replyTo: it.replyTo, tmpId: it.tmpId, skipOptimistic: true, createdAt: it.created_at,
+      });
+      if (ok) sent += 1;
+      else break; // hard failure or still offline — keep the rest for later
+    }
+    if (sent > 0) showToast(sent === 1 ? '\u2705 Queued message sent' : `\u2705 Sent ${sent} queued messages`);
+  }, [sendMessage, showToast]);
+  const flushRef = useRef<() => Promise<void>>(async () => {});
+  flushRef.current = flushOfflineQueue;
 
   const sendFile = useCallback(async (chatId: string, file: File, replyTo?: string): Promise<boolean> => {
     const user = meRef.current;
@@ -2104,6 +2205,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const chMessages = supabase.channel(`rt-messages-${me.id}`)
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, (payload) => {
         const msg = payload.new as Message;
+        // this client just received the message on the device → delivered
+        if (msg.sender_id !== me.id && msg.type !== 'system') {
+          supabase.from('message_deliveries')
+            .upsert({ message_id: msg.id, user_id: me.id },
+              { onConflict: 'message_id,user_id', ignoreDuplicates: true })
+            .then(() => {});
+        }
         setChats((prev) => {
           const idx = prev.findIndex((it) => it.chat.id === msg.chat_id);
           if (idx === -1) { refreshChats(); return prev; }
@@ -2328,6 +2436,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           return { ...prev, [row.message_id]: Array.from(arr) };
         });
       })
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'message_deliveries' }, (payload) => {
+        const row = payload.new as { message_id: string; user_id: string };
+        if (!row?.message_id || row.user_id === me.id) return;
+        setMessageDeliveries((prev) => {
+          const arr = new Set(prev[row.message_id] || []);
+          if (arr.has(row.user_id)) return prev;
+          arr.add(row.user_id);
+          return { ...prev, [row.message_id]: Array.from(arr) };
+        });
+      })
       .subscribe();
 
     // audio must be unlocked by a real gesture before background chimes can
@@ -2360,9 +2478,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
 
     const goOffline = () => setConnStatus('reconnecting');
-    const goOnline = () => setConnStatus('ok');
+    const goOnline = () => { setConnStatus('ok'); flushRef.current().catch(() => {}); };
     window.addEventListener('offline', goOffline);
     window.addEventListener('online', goOnline);
+    if (typeof navigator !== 'undefined' && navigator.onLine) {
+      window.setTimeout(() => { flushRef.current().catch(() => {}); }, 1500);
+    }
 
     chPresence.track({ at: new Date().toISOString(), online: prefsRef.current.lastSeen }).catch(() => {});
     const beat = setInterval(() => {
@@ -2422,6 +2543,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       .map((m) => ({ message_id: m.id, user_id: user.id }));
     if (!rows.length) return;
     supabase.from('message_reads')
+      .upsert(rows, { onConflict: 'message_id,user_id', ignoreDuplicates: true })
+      .then(() => {});
+  }, [messages, messagesChatId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // mark freshly-received messages as delivered on this device
+  useEffect(() => {
+    const user = meRef.current;
+    if (!user || !messages || !messagesChatId) return;
+    if (activeChatRef.current !== messagesChatId) return;
+    const rows = messages
+      .filter((m) => m.sender_id !== user.id && m.type !== 'system')
+      .map((m) => ({ message_id: m.id, user_id: user.id }));
+    if (!rows.length) return;
+    supabase.from('message_deliveries')
       .upsert(rows, { onConflict: 'message_id,user_id', ignoreDuplicates: true })
       .then(() => {});
   }, [messages, messagesChatId]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -2492,7 +2627,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const value = useMemo<AppState>(() => ({
     me, loading, chats, contacts, contactProfiles, profilesCache,
     messages, messagesChatId, activeChatId, onlineMap, lastSeenMap,
-    messageReads, typingMap, pendingForward, connStatus, uploading,
+    messageReads, messageDeliveries, queuedIds, typingMap, pendingForward, connStatus, uploading,
     screen, openScreen, closeScreen, prefs, setPref, theme, setTheme, lang, setLang, t,
     readingChatId, statuses, calls, incomingCall, activeCall, inCallPeerId,
     searchResults, toast, rtc, mediaGuide,
@@ -2513,7 +2648,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }), [
     me, loading, chats, contacts, contactProfiles, profilesCache,
     messages, messagesChatId, activeChatId, onlineMap, lastSeenMap,
-    messageReads, typingMap, pendingForward, connStatus, uploading,
+    messageReads, messageDeliveries, offlineQueue, typingMap, pendingForward, connStatus, uploading,
     screen, openScreen, closeScreen, prefs, setPref, theme, setTheme, lang, setLang, t,
     readingChatId, statuses, calls, incomingCall, activeCall, inCallPeerId,
     searchResults, toast, rtc, mediaGuide,

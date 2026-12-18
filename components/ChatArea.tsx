@@ -1,8 +1,8 @@
 'use client';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../lib/store';
 import { ConfirmDialog, MutePickerModal } from './dialogs';
-import { Archive, Star, Clock, Palette } from './Icons';
+import { Archive, Star, Clock, Palette, Download } from './Icons';
 import { timeAgo, formatCallDuration, cx } from '../lib/utils';
 import Avatar from './Avatar';
 import MessageList from './MessageList';
@@ -31,6 +31,7 @@ export default function ChatArea() {
     setToast, addGroupMembers, clearSearch,
     typingMap, pendingForward, setPendingForward, forwardMessage, clearChat,
     openScreen, archiveChat, t, setChatMute,
+    sendFile,
   } = app;
 
   const [showMenu, setShowMenu] = useState(false);
@@ -41,6 +42,9 @@ export default function ChatArea() {
   const [msgSearch, setMsgSearch] = useState('');
   const [confirmClear, setConfirmClear] = useState<string | null>(null);
   const [mutePicker, setMutePicker] = useState<string | null>(null);
+  // drag & drop (hooks live here so the empty-state early return can't change hook order)
+  const dragDepth = useRef(0);
+  const [dropping, setDropping] = useState(false);
 
   // events from context menu + chat header
   useEffect(() => {
@@ -126,9 +130,46 @@ export default function ChatArea() {
   const wallStyle = WALLPAPER_CSS[me?.wallpaper || 'default'];
   const headerStatusFinal = typingText || headerStatus;
 
+  // ---- drag & drop: drop images/files straight into the chat ----
+  const handleDragEnter = (e: React.DragEvent) => {
+    if (!e.dataTransfer.types.includes('Files')) return;
+    e.preventDefault();
+    dragDepth.current += 1;
+    setDropping(true);
+  };
+  const handleDragOver = (e: React.DragEvent) => {
+    if (e.dataTransfer.types.includes('Files')) e.preventDefault();
+  };
+  const handleDragLeave = () => {
+    dragDepth.current = Math.max(0, dragDepth.current - 1);
+    if (dragDepth.current === 0) setDropping(false);
+  };
+  const handleDrop = (e: React.DragEvent) => {
+    e.preventDefault();
+    dragDepth.current = 0;
+    setDropping(false);
+    const files = Array.from(e.dataTransfer.files || []);
+    if (!files.length || !activeChatId) return;
+    files.slice(0, 5).forEach((f) => { sendFile(activeChatId, f).catch(() => {}); });
+  };
+
   return (
-    <section className="z-chat">
+    <section
+      className="z-chat"
+      onDragEnter={handleDragEnter}
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
+    >
       <div className="z-chat-bg" style={wallStyle} />
+      {dropping && (
+        <div className="z-drop-overlay">
+          <div className="z-drop-card">
+            <Download size={28} />
+            <span>Drop files to send</span>
+          </div>
+        </div>
+      )}
 
       {/* header */}
       <header className="z-chat-head">

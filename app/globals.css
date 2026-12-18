@@ -2286,3 +2286,24 @@ button:focus-visible, a:focus-visible, textarea:focus-visible, input:focus-visib
   .z-msg-row:last-child { animation: none; }
   .z-chat-row:active, .z-tab:active, .z-icon-btn:active { transform: none; }
 }
+
+
+/* ============================================================ v5.3 DELIVERY & QUEUE */
+.z-tick.delivered { opacity: 0.55; }
+.z-tick.queued { opacity: 0.8; color: #f59e0b; }
+.z-drop-overlay {
+  position: absolute; inset: 0; z-index: 80;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(15, 23, 42, 0.32);
+  backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px);
+  pointer-events: none;
+}
+.z-drop-card {
+  display: flex; flex-direction: column; align-items: center; gap: 10px;
+  padding: 26px 46px; border-radius: 20px;
+  background: var(--z-glass-2); border: 2px dashed var(--z-accent);
+  box-shadow: var(--z-shadow); color: var(--z-text);
+  font-weight: 600; font-size: 15px;
+  animation: zpop 0.18s ease;
+}
+@media (prefers-reduced-motion: reduce) { .z-drop-card { animation: none; } }

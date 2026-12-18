@@ -7,7 +7,7 @@ import {
   fileIcon, cx,
 } from '../lib/utils';
 import Avatar from './Avatar';
-import { Check, CheckCheck, Reply, Forward, Smile, Trash2, Download, Pencil, Star, Pin } from './Icons';
+import { Check, CheckCheck, Clock, Reply, Forward, Smile, Trash2, Download, Pencil, Star, Pin } from './Icons';
 import { ConfirmDialog } from './dialogs';
 
 const QUICK_EMOJI = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
@@ -21,7 +21,7 @@ export default function MessageList({ chatId, highlight }: Props) {
   const {
     me, messages, messagesChatId, profilesCache, chats, markRead,
     loadMoreMessages, toggleReaction, deleteMessage, activeChatId,
-    messageReads, setPendingForward, editMessage, toggleStarMessage, togglePinMessage, prefs,
+    messageReads, messageDeliveries, queuedIds, setPendingForward, editMessage, toggleStarMessage, togglePinMessage, prefs,
   } = useApp();
   const scrollRef = useRef<HTMLDivElement>(null);
   const [emojiFor, setEmojiFor] = useState<string | null>(null);
@@ -238,6 +238,8 @@ export default function MessageList({ chatId, highlight }: Props) {
         const replyMsg = m.reply_to ? list.find((x) => x.id === m.reply_to) : null;
         const reactions = Object.entries(m.reactions || {});
         const readByOther = (messageReads[m.id] || []).some((u) => u !== me?.id);
+        const deliveredByOther = (messageDeliveries[m.id] || []).some((u) => u !== me?.id);
+        const isQueued = queuedIds.includes(m.id);
 
         return (
           <React.Fragment key={m.id}>
@@ -373,14 +375,16 @@ export default function MessageList({ chatId, highlight }: Props) {
                       {formatTime(m.created_at)}
                       {mine && (m.deleted_for_everyone
                         ? <Trash2 size={12} />
-                        : isGroup ? (
-                            readByOther
-                              ? <CheckCheck size={13} className="z-tick read" />
-                              : <CheckCheck size={13} className="z-tick unread" />
+                        : isQueued ? (
+                            <span title="Queued — sends when you're back online"><Clock size={13} className="z-tick queued" /></span>
+                          ) : readByOther ? (
+                            <CheckCheck size={13} className="z-tick read" />
+                          ) : deliveredByOther ? (
+                            <span title="Delivered"><CheckCheck size={13} className="z-tick delivered" /></span>
+                          ) : isGroup ? (
+                            <CheckCheck size={13} className="z-tick unread" />
                           ) : (
-                            readByOther
-                              ? <CheckCheck size={13} className="z-tick read" />
-                              : <Check size={13} className="z-tick unread" />
+                            <Check size={13} className="z-tick unread" />
                           ))}
                     </span>
                   </div>
