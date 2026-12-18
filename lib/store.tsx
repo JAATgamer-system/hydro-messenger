@@ -60,6 +60,7 @@ interface AppState {
   readingChatId: string | null;
   messageReads: Record<string, string[]>;
   connStatus: 'ok' | 'reconnecting';
+  uploading: string | null;
   screen: { id: string; data?: unknown } | null;
   openScreen: (id: string, data?: unknown) => void;
   closeScreen: () => void;
@@ -98,8 +99,8 @@ interface AppState {
   setActiveChat: (chatId: string | null) => void;
   openChatWith: (userId: string) => Promise<string | null>;
   loadMoreMessages: () => Promise<void>;
-  sendMessage: (chatId: string, content: string, opts?: { replyTo?: string; type?: Message['type'] }) => Promise<void>;
-  sendFile: (chatId: string, file: File, replyTo?: string) => Promise<void>;
+  sendMessage: (chatId: string, content: string, opts?: { replyTo?: string; type?: Message['type']; forwardedFrom?: string }) => Promise<boolean>;
+  sendFile: (chatId: string, file: File, replyTo?: string) => Promise<boolean>;
   markRead: (chatId: string) => void;
   sendTyping: (chatId: string) => void;
   editMessage: (messageId: string, content: string) => Promise<void>;
@@ -176,6 +177,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [readingChatId, setReadingChatId] = useState<string | null>(null);
   const [messageReads, setMessageReads] = useState<Record<string, string[]>>({});
   const [connStatus, setConnStatus] = useState<'ok' | 'reconnecting'>('ok');
+  const [uploading, setUploading] = useState<string | null>(null);
   const [screen, setScreen] = useState<{ id: string; data?: unknown } | null>(null);
   const [callSummary, setCallSummary] = useState<{ name: string; type: 'voice' | 'video'; status: string; seconds: number } | null>(null);
   const [mediaGuide, setMediaGuide] = useState<MediaGuideState | null>(null);
@@ -691,24 +693,60 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     chatId: string,
     content: string,
     opts: { replyTo?: string; type?: Message['type']; forwardedFrom?: string } = {},
-  ) => {
+  ): Promise<boolean> => {
     const user = meRef.current;
-    if (!user || !content.trim()) return;
+    if (!user || !content.trim()) return false;
+    const body = content.trim();
+    // Optimistic bubble: appears instantly, then reconciled (or rolled back)
+    // after the round-trip — a message is never lost, never double-shown.
+    const tmpId = `tmp-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    const tmp: Message = {
+      id: tmpId, chat_id: chatId, sender_id: user.id, content: body,
+      type: opts.type || 'text', file_url: null, file_name: null, file_size: null,
+      reply_to: opts.replyTo || null, reactions: {}, edited: false,
+      deleted_for_everyone: false, expires_at: null,
+      forwarded_from: opts.forwardedFrom || null, created_at: new Date().toISOString(),
+    };
+    if (activeChatRef.current === chatId) setMessages((prev) => (prev ? [...prev, tmp] : [tmp]));
+    // optimistic sidebar preview + rollback snapshot
+    const prevIt = chatsRef.current.find((it) => it.chat.id === chatId);
+    const prevLast: Message | null = prevIt?.lastMessage || null;
+    const prevAt: string | null = prevIt?.chat.last_message_at || null;
+    setChats((prev) => {
+      const next = prev.map((it) => (it.chat.id === chatId
+        ? { ...it, lastMessage: tmp, chat: { ...it.chat, last_message_at: tmp.created_at } } : it));
+      next.sort((a, b) => {
+        if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+        return new Date(b.chat.last_message_at || b.chat.created_at).getTime()
+          - new Date(a.chat.last_message_at || a.chat.created_at).getTime();
+      });
+      return next;
+    });
     const { data: inserted, error } = await supabase.from('messages').insert({
       chat_id: chatId,
       sender_id: user.id,
-      content: content.trim(),
+      content: body,
       type: opts.type || 'text',
       reply_to: opts.replyTo || null,
       forwarded_from: opts.forwardedFrom || null,
     }).select().single();
-    if (error) { showToast(error.message); return; }
+    if (error) {
+      // roll back the optimistic bubble, restore the preview, keep the draft
+      if (activeChatRef.current === chatId) {
+        setMessages((prev) => (prev || []).filter((m) => m.id !== tmpId));
+      }
+      setChats((prev) => prev.map((it) => (it.chat.id === chatId
+        ? { ...it, lastMessage: prevLast, chat: { ...it.chat, last_message_at: prevAt || it.chat.last_message_at } } : it)));
+      showToast("\u26a0\ufe0f Couldn\u2019t send \u2014 your message was restored");
+      return false;
+    }
     const msg = inserted as Message;
-    if (messagesChatId === chatId) {
+    if (activeChatRef.current === chatId) {
       setMessages((prev) => {
         if (!prev) return [msg];
-        if (prev.some((m) => m.id === msg.id)) return prev;
-        return [...prev, msg];
+        const next = prev.filter((m) => m.id !== tmpId);
+        if (next.some((m) => m.id === msg.id)) return next; // realtime beat us to it
+        return [...next, msg];
       });
     }
     setChats((prev) => {
@@ -721,14 +759,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       });
       return next;
     });
-  }, [messagesChatId, showToast]);
+    return true;
+  }, [showToast]);
 
-  const sendFile = useCallback(async (chatId: string, file: File, replyTo?: string) => {
+  const sendFile = useCallback(async (chatId: string, file: File, replyTo?: string): Promise<boolean> => {
     const user = meRef.current;
-    if (!user) return;
+    if (!user) return false;
+    setUploading(chatId);
     const path = `${user.id}/${Date.now()}-${file.name.replace(/[^\w.\-]+/g, '_')}`;
-    const { error: upErr } = await supabase.storage.from('files').upload(path, file);
-    if (upErr) { showToast('Upload failed: ' + upErr.message); return; }
+    let upErr: { message: string } | null = null;
+    try {
+      const res = await supabase.storage.from('files').upload(path, file);
+      upErr = res.error;
+    } catch (e) { upErr = { message: e instanceof Error ? e.message : 'network error' }; }
+    if (upErr) { setUploading(null); showToast('Upload failed: ' + upErr.message); return false; }
     const { data: urlData } = supabase.storage.from('files').getPublicUrl(path);
     const isImage = file.type.startsWith('image/');
     const { data: inserted, error } = await supabase.from('messages').insert({
@@ -741,7 +785,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       file_size: file.size,
       reply_to: replyTo || null,
     }).select().single();
-    if (error) { showToast(error.message); return; }
+    if (error) { setUploading(null); showToast("\u26a0\ufe0f Upload failed \u2014 nothing was sent"); return false; }
     const msg = inserted as Message;
     if (messagesChatId === chatId) {
       setMessages((prev) => {
@@ -760,6 +804,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       });
       return next;
     });
+    setUploading(null);
+    return true;
   }, [messagesChatId, showToast]);
 
   const lastReadSyncRef = useRef(0);
@@ -2133,7 +2179,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           setMessages((prev) => {
             if (!prev) return prev;
             if (prev.some((m) => m.id === msg.id)) return prev;
-            return [...prev, msg];
+            // drop our optimistic twin if the real row arrived first
+            const cleaned = prev.filter((m) => !(m.id.startsWith('tmp-')
+              && m.chat_id === msg.chat_id && m.sender_id === msg.sender_id && m.content === msg.content));
+            return [...cleaned, msg];
           });
           if (msg.sender_id !== me.id && prefsRef.current.readReceipts) {
             supabase.from('message_reads').upsert(
@@ -2443,7 +2492,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const value = useMemo<AppState>(() => ({
     me, loading, chats, contacts, contactProfiles, profilesCache,
     messages, messagesChatId, activeChatId, onlineMap, lastSeenMap,
-    messageReads, typingMap, pendingForward, connStatus,
+    messageReads, typingMap, pendingForward, connStatus, uploading,
     screen, openScreen, closeScreen, prefs, setPref, theme, setTheme, lang, setLang, t,
     readingChatId, statuses, calls, incomingCall, activeCall, inCallPeerId,
     searchResults, toast, rtc, mediaGuide,
@@ -2464,7 +2513,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }), [
     me, loading, chats, contacts, contactProfiles, profilesCache,
     messages, messagesChatId, activeChatId, onlineMap, lastSeenMap,
-    messageReads, typingMap, pendingForward, connStatus,
+    messageReads, typingMap, pendingForward, connStatus, uploading,
     screen, openScreen, closeScreen, prefs, setPref, theme, setTheme, lang, setLang, t,
     readingChatId, statuses, calls, incomingCall, activeCall, inCallPeerId,
     searchResults, toast, rtc, mediaGuide,

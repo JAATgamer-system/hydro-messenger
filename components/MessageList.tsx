@@ -416,7 +416,7 @@ export default function MessageList({ chatId, highlight }: Props) {
           className="z-jump-latest"
           onClick={() => {
             const el = scrollRef.current;
-            if (el) el.scrollTop = el.scrollHeight;
+            if (el) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
             setAtBottom(true);
             setShowJump(false);
           }}

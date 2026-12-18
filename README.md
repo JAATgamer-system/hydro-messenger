@@ -3,7 +3,7 @@
 <img src="docs/banner.svg" alt="Hydro — Private Messenger" width="100%">
 
 [![CI](https://github.com/JAATgamer-system/hydro-messenger/actions/workflows/ci.yml/badge.svg)](https://github.com/JAATgamer-system/hydro-messenger/actions/workflows/ci.yml)
-[![version](https://img.shields.io/badge/version-5.1.0-22d3ee?style=flat-square&labelColor=12314f)](https://neon-messenger-seven.vercel.app)
+[![version](https://img.shields.io/badge/version-5.2.0-22d3ee?style=flat-square&labelColor=12314f)](https://neon-messenger-seven.vercel.app)
 [![Next.js](https://img.shields.io/badge/Next.js-14.2-000000?style=flat-square&logo=next.js&logoColor=white)](https://nextjs.org)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.5-3178c6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org)
 [![Supabase](https://img.shields.io/badge/Supabase-Postgres%20%C2%B7%20Realtime%20%C2%B7%20RLS-3fcf8e?style=flat-square&logo=supabase&logoColor=white)](https://supabase.com)

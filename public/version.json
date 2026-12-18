@@ -1,9 +1,9 @@
 {
-  "version": "5.1.0",
+  "version": "5.2.0",
   "notes": [
-    "Real calling like WhatsApp — group calls with a peer-to-peer mesh (up to 8), a live call-quality meter, switch-camera and speaker controls, and automatic reconnect if the connection drops",
-    "Rings even when Hydro is fully closed — push notifications arrive with one-tap Accept / Decline (enable in Settings → Notifications → Ring when app is closed)",
-    "Missed, declined and busy calls now leave a real system note in the chat — this also unblocks group-created and member-added notes that were silently failing before",
-    "Stronger connectivity worldwide — STUN servers everywhere by default, with an optional TURN relay for restrictive networks"
+    "Messages now appear instantly — sent bubbles show up the moment you press Enter, with a graceful restore if the network hiccups",
+    "File uploads show a live spinner on the send button so you always know when Hydro is working",
+    "Smoother everywhere: message pop-in animation, tactile press feedback, keyboard focus rings, and IME-safe Enter (Chinese/Japanese/Korean input)",
+    "Jump-to-latest now glides instead of snapping"
   ]
 }

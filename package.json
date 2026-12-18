@@ -1,6 +1,6 @@
 {
   "name": "hydro-app",
-  "version": "5.1.0",
+  "version": "5.2.0",
   "private": true,
   "scripts": {
     "dev": "next dev",
@@ -18,7 +18,7 @@
     "@types/react": "^18.3.3",
     "typescript": "^5.5.4"
   },
-  "description": "Hydro — a private, real-time messenger with production-grade voice/video calling, group calls and closed-app push notifications.",
+  "description": "Hydro \u2014 a private, real-time messenger with production-grade voice/video calling, group calls and closed-app push notifications.",
   "keywords": [
     "messenger",
     "webrtc",

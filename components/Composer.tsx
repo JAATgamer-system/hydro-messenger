@@ -16,7 +16,7 @@ const EMOJIS = [
 ];
 
 export default function Composer({ chatId }: { chatId: string }) {
-  const { sendMessage, sendFile, setToast, sendTyping } = useApp();
+  const { sendMessage, sendFile, setToast, sendTyping, uploading } = useApp();
   const [text, setText] = useState('');
   const [showAttach, setShowAttach] = useState(false);
   const [showEmoji, setShowEmoji] = useState(false);
@@ -66,16 +66,28 @@ export default function Composer({ chatId }: { chatId: string }) {
 
   const submit = async () => {
     const body = text.trim();
-    if (!body) return;
+    if (!body || uploading === chatId) return;
+    const replyId = reply?.id;
+    const prevReply = reply;
     setText('');
     setReply(null);
     saveDraft('');
     if (taRef.current) taRef.current.style.height = 'auto';
-    await sendMessage(chatId, body, { replyTo: reply?.id });
+    const ok = await sendMessage(chatId, body, { replyTo: replyId });
+    if (!ok) {
+      // never lose a message: restore text, draft and reply on failure
+      setText(body);
+      setReply(prevReply);
+      saveDraft(body);
+      requestAnimationFrame(() => {
+        const ta = taRef.current;
+        if (ta) { ta.style.height = 'auto'; ta.style.height = `${Math.min(ta.scrollHeight, 120)}px`; }
+      });
+    }
   };
 
   const onFile = async (f: File | undefined) => {
-    if (!f) return;
+    if (!f || uploading === chatId) return;
     if (f.size > 100 * 1024 * 1024) { setToast('Max file size 100 MB'); return; }
     setShowAttach(false);
     await sendFile(chatId, f, reply?.id || undefined);
@@ -132,6 +144,7 @@ export default function Composer({ chatId }: { chatId: string }) {
           <button
             className="z-icon-btn z-attach-btn"
             title="Attach"
+            disabled={uploading === chatId}
             onClick={() => { setShowAttach(!showAttach); setShowEmoji(false); }}
           >
             <Paperclip size={19} />
@@ -144,7 +157,7 @@ export default function Composer({ chatId }: { chatId: string }) {
             placeholder="Message"
             onChange={(e) => { setText(e.target.value); saveDraft(e.target.value); autoGrow(); sendTyping(chatId); }}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey) {
+              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                 e.preventDefault();
                 submit();
               }
@@ -160,8 +173,13 @@ export default function Composer({ chatId }: { chatId: string }) {
           </button>
         </div>
 
-        <button className="z-send-btn" onClick={submit} disabled={!text.trim()} title="Send">
-          <Send size={20} />
+        <button
+          className={`z-send-btn${uploading === chatId ? ' busy' : ''}`}
+          onClick={submit}
+          disabled={!text.trim() || uploading === chatId}
+          title={uploading === chatId ? 'Uploading…' : 'Send'}
+        >
+          {uploading === chatId ? <span className="z-spinner sm" /> : <Send size={20} />}
         </button>
 
         <input

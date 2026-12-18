@@ -2256,3 +2256,33 @@ html[data-accent='gold'] .z-tab.active { color: #241c10; }
 @media (prefers-reduced-motion: reduce) {
   .z-call-quality[data-level='poor'] { animation: none; }
 }
+
+
+/* ============================================================ v5.2 SMOOTH & REAL */
+/* hover toolbar: bridge the dead gap so slow mouse moves never drop :hover,
+   and keep the bar alive on its own :hover as double insurance */
+.z-msg-hover-actions {
+  padding-bottom: 18px;
+  margin-bottom: -14px;
+}
+.z-msg-row:hover .z-msg-hover-actions,
+.z-msg-hover-actions:hover { display: flex; }
+@keyframes z-msg-in {
+  from { opacity: 0; transform: translateY(10px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+.z-msg-row:last-child { animation: z-msg-in 0.24s var(--z-ease-out, ease) both; }
+.z-chat-row:active { transform: scale(0.985) translateX(0); transition-duration: 0.08s; }
+.z-tab:active { transform: scale(0.96); }
+.z-icon-btn:active, .z-attach-item:active, .z-menu-item:active { transform: scale(0.93); }
+.z-send-btn.busy { pointer-events: none; opacity: 0.85; }
+button:focus-visible, a:focus-visible, textarea:focus-visible, input:focus-visible,
+[role='button']:focus-visible, .z-chat-row:focus-visible, .z-tab:focus-visible {
+  outline: 2px solid var(--z-accent);
+  outline-offset: 2px;
+}
+.z-composer-box textarea { transition: height 0.15s ease; }
+@media (prefers-reduced-motion: reduce) {
+  .z-msg-row:last-child { animation: none; }
+  .z-chat-row:active, .z-tab:active, .z-icon-btn:active { transform: none; }
+}
