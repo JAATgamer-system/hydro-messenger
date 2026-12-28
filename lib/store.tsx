@@ -147,8 +147,12 @@ interface AppState {
     elapsed: number;
     quality: CallQuality | null;
     groupStreams: Record<string, MediaStream>;
+    /** v5.4 live call status: calling → ringing (callee device rang) → connecting → connected ⇄ reconnecting */
+    phase?: 'calling' | 'ringing' | 'connecting' | 'connected' | 'reconnecting';
   };
   setRtcPatch: (patch: Partial<AppState['rtc']>) => void;
+  /** v5.4: switch a 1:1 voice call to video mid-call (either side) */
+  upgradeToVideo: () => Promise<void>;
   setToast: (t: string | null) => void;
   dismissMediaGuide: () => void;
   retryMediaGuide: () => Promise<void>;
@@ -1354,9 +1358,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     try {
       const echo = typeof localStorage !== 'undefined' && localStorage.getItem('zangi-echo') !== '0';
       const noise = typeof localStorage !== 'undefined' && localStorage.getItem('zangi-noise') !== '0';
+      // honour the devices picked in Settings → Voice and video ("ideal" = falls back if unplugged)
+      const micId = typeof localStorage !== 'undefined' ? localStorage.getItem('zangi-mic') || '' : '';
+      const camId = typeof localStorage !== 'undefined' ? localStorage.getItem('zangi-cam') || '' : '';
       const stream = await navigator.mediaDevices.getUserMedia({
-        video,
-        audio: { echoCancellation: echo, noiseSuppression: noise },
+        video: video ? (camId ? { deviceId: { ideal: camId } } : true) : false,
+        audio: { echoCancellation: echo, noiseSuppression: noise, ...(micId ? { deviceId: { ideal: micId } } : {}) },
       });
       setMediaGuide(null);
       return stream;
@@ -1459,8 +1466,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const peer = new RTCPeerConnection({ ...RT_CONFIG, iceServers: await getIceServers() });
     stream.getTracks().forEach((track) => peer.addTrack(track, stream));
     peer.ontrack = (ev) => {
-      const remote = ev.streams[0] || new MediaStream([ev.track]);
-      setRtc((p) => ({ ...p, remoteStream: remote }));
+      // merge by kind: a mid-call video upgrade can arrive on a transceiver with
+      // no stream association — never let it replace (and silence) the audio
+      setRtc((p) => {
+        const keep = (p.remoteStream?.getTracks() || []).filter((t) => t.kind !== ev.track.kind && t.readyState !== 'ended');
+        const extra = (ev.streams[0]?.getTracks() || []).filter((t) => t !== ev.track && t.kind !== ev.track.kind && !keep.includes(t));
+        return { ...p, remoteStream: new MediaStream([...keep, ...extra, ev.track]) };
+      });
     };
     peer.onicecandidate = (ev) => {
       if (!ev.candidate) return;
@@ -1476,8 +1488,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       onIce?.(cand);
     };
     peer.onconnectionstatechange = () => {
-      if (peer.connectionState === 'failed') scheduleIceRestart(peer, isInitiator);
-      else if (peer.connectionState === 'disconnected') scheduleIceRestart(peer, isInitiator, 4000);
+      const st = peer.connectionState;
+      if (st === 'connected') setRtc((p) => (p.peer && p.peer !== peer ? p : { ...p, phase: 'connected' }));
+      else if (st === 'disconnected' || st === 'failed') setRtc((p) => (p.peer && p.peer !== peer ? p : { ...p, phase: 'reconnecting' }));
+      if (st === 'failed') scheduleIceRestart(peer, isInitiator);
+      else if (st === 'disconnected') scheduleIceRestart(peer, isInitiator, 4000);
     };
     if (isInitiator) {
       peer.onnegotiationneeded = async () => {
@@ -1696,6 +1711,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [getMedia, showToast, joinGroupSignal, fetchProfile, connectGroupWith, startElapsed, startQualityPoll]);
 
   const facingRef = useRef<'user' | 'environment'>('user');
+  const handledCallIdsRef = useRef<Set<string>>(new Set());
 
   const switchCamera = useCallback(async () => {
     try {
@@ -1739,6 +1755,66 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       await el.setSinkId(nxt.deviceId);
       showToast(`Speaker: ${nxt.label || 'default output'}`);
     } catch { showToast('Could not switch speaker'); }
+  }, [showToast]);
+
+  /* ---------------- v5.4: voice → video mid-call (1:1) ---------------- */
+  // remote side turned its camera on → flip our layout to video (WhatsApp style)
+  const onRemoteVideoOn = useCallback(() => {
+    const ac = activeCallRef.current;
+    if (!ac || ac.isGroup || ac.type === 'video') return;
+    const next: ActiveCall = { ...ac, type: 'video' };
+    activeCallRef.current = next;
+    setActiveCall(next);
+    setRtc((p) => ({ ...p, camOn: !!p.localStream?.getVideoTracks().length }));
+    showToast(`📹 ${ac.otherUser?.display_name || 'They'} switched to video`);
+  }, [showToast]);
+
+  const upgradeToVideo = useCallback(async () => {
+    const ac = activeCallRef.current;
+    const peer = rtcStateRef.current.peer;
+    const local = rtcStateRef.current.localStream;
+    if (!ac || ac.isGroup || !peer || !local) return;
+    if (local.getVideoTracks().length) return; // already sending video
+    let cam: MediaStream;
+    try {
+      cam = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' } });
+    } catch {
+      showToast('Camera blocked — allow camera access to switch to video');
+      return;
+    }
+    const track = cam.getVideoTracks()[0];
+    if (!track) return;
+    facingRef.current = 'user';
+    try {
+      // reuse a video transceiver the other side already negotiated (they went video first)
+      const tx = peer.getTransceivers().find((t) => !(t as any).stopped && t.receiver.track?.kind === 'video' && !t.sender.track);
+      if (tx) {
+        await tx.sender.replaceTrack(track);
+        try { (tx.sender as any).setStreams?.(local); } catch { /* optional */ }
+        try { tx.direction = 'sendrecv'; } catch { /* ignore */ }
+      } else {
+        peer.addTrack(track, local);
+      }
+    } catch {
+      track.stop();
+      showToast('Could not turn on video');
+      return;
+    }
+    local.addTrack(track);
+    const fresh = new MediaStream(local.getTracks());
+    rtcStateRef.current.localStream = fresh;
+    const next: ActiveCall = { ...ac, type: 'video' };
+    activeCallRef.current = next;
+    setActiveCall(next);
+    setRtc((p) => ({ ...p, localStream: fresh, camOn: true }));
+    const ch = signalChannelRef.current;
+    if (ch) {
+      supabase.channel(ch).send({ type: 'broadcast', event: 'video-on', payload: {} }).catch(() => {});
+      // only the offerer renegotiates — the callee asks the caller to send a fresh offer
+      if (ac.direction === 'incoming') {
+        supabase.channel(ch).send({ type: 'broadcast', event: 'reneg-request', payload: {} }).catch(() => {});
+      }
+    }
   }, [showToast]);
 
   const urlB64ToUint8Array = useCallback((b64: string) => {
@@ -1861,10 +1937,29 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         if (peer.signalingState === 'have-local-offer') {
           await peer.setRemoteDescription(payload.answer);
           stopRingback(); // they picked up
+          setRtc((p) => (p.peer === peer && p.phase !== 'connected' ? { ...p, phase: 'connecting' } : p));
         }
       })
       .on('broadcast', { event: 'ice' }, async ({ payload }) => {
         try { await peer.addIceCandidate(payload.candidate); } catch { /* ignore */ }
+      })
+      .on('broadcast', { event: 'ringing' }, () => {
+        // callee's device is actually ringing (WhatsApp: "Calling…" → "Ringing…")
+        setRtc((p) => (p.peer === peer && (!p.phase || p.phase === 'calling') ? { ...p, phase: 'ringing' } : p));
+      })
+      .on('broadcast', { event: 'video-on' }, () => onRemoteVideoOn())
+      .on('broadcast', { event: 'reneg-request' }, async () => {
+        // callee switched to video — caller (offerer) renegotiates
+        try {
+          const hasVideo = peer.getTransceivers().some((t) => !(t as any).stopped && t.receiver.track?.kind === 'video');
+          if (!hasVideo) { peer.addTransceiver('video', { direction: 'recvonly' }); return; } // → onnegotiationneeded
+          if (peer.signalingState !== 'stable') return;
+          const o = await peer.createOffer();
+          await peer.setLocalDescription(o);
+          supabase.channel(signalName).send({
+            type: 'broadcast', event: 'offer', payload: { offer: peer.localDescription!.toJSON() },
+          }).catch(() => {});
+        } catch { /* ignore */ }
       })
       .subscribe();
     channelsRef.current.push(signal);
@@ -1878,10 +1973,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setRtc({
       peer, localStream: stream, remoteStream: null,
       micOn: true, camOn: type === 'video', elapsed: 0,
-      quality: null, groupStreams: {},
+      quality: null, groupStreams: {}, phase: 'calling',
     });
     setActiveCall({ callId: callRow.id, otherUser: profilesCacheRef.current[calleeId] || (await fetchProfile(calleeId))!, type, direction: 'outgoing', chatId: chat?.id || null });
-  }, [buildPeer, getMedia, fetchProfile, showToast, findOrCreateDirectChat, bufferIceForRow, startQualityPoll]);
+  }, [buildPeer, getMedia, fetchProfile, showToast, findOrCreateDirectChat, bufferIceForRow, startQualityPoll, onRemoteVideoOn]);
 
   const answerCall = useCallback(async () => {
     const inc = incomingRef.current;
@@ -1924,7 +2019,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     await supabase.from('calls').update({ status: 'accepted', started_at: new Date().toISOString() }).eq('id', inc.callId);
     setInCallPeerId(inc.caller.id);
-    setRtc({ peer, localStream: stream, remoteStream: null, micOn: true, camOn: inc.type === 'video', elapsed: 0, quality: null, groupStreams: {} });
+    setRtc((p) => ({ peer, localStream: stream, remoteStream: p.remoteStream, micOn: true, camOn: inc.type === 'video', elapsed: 0, quality: null, groupStreams: {}, phase: p.phase === 'connected' ? 'connected' : 'connecting' }));
     setActiveCall({ callId: inc.callId, otherUser: inc.caller, type: inc.type, direction: 'incoming', chatId: inc.chatId, offer: inc.offer });
     setIncomingCall(null);
     startElapsed();
@@ -1995,10 +2090,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         insertCallNote(ac.chatId, elapsed > 0 ? `${label} · ${formatCallDuration(elapsed)}` : 'Cancelled call');
       }
       if (callId) {
-        await supabase.from('calls')
-          .update({ status, ended_at: new Date().toISOString(), duration: elapsed })
-          .eq('id', callId)
-          .in('status', ['ringing', 'accepted']);
+        // caller hung up before anyone answered → 'cancelled' (the callee's Calls tab
+        // shows it as a missed call, WhatsApp-style); otherwise the normal final status
+        let done = false;
+        if (status === 'ended' && ac && !ac.isGroup && ac.direction === 'outgoing') {
+          const { data: cx } = await supabase.from('calls')
+            .update({ status: 'cancelled', ended_at: new Date().toISOString(), duration: 0 })
+            .eq('id', callId).eq('status', 'ringing').select('id');
+          done = !!(cx && cx.length);
+        }
+        if (!done) {
+          await supabase.from('calls')
+            .update({ status, ended_at: new Date().toISOString(), duration: elapsed })
+            .eq('id', callId)
+            .in('status', ['ringing', 'accepted']);
+        }
       }
       // v3: ended-call summary overlay
       try {
@@ -2047,6 +2153,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const handleIncomingCall = useCallback(async (row: Call) => {
     const user = meRef.current;
     if (!user) return;
+    // each call rings at most once: late realtime UPDATEs of the same row (ICE
+    // candidate writes still carrying status 'ringing') must never re-ring it or
+    // mark our OWN live call 'busy'
+    if (activeCallRef.current?.callId === row.id || incomingRef.current?.callId === row.id) return;
+    if (handledCallIdsRef.current.has(row.id)) return;
+    handledCallIdsRef.current.add(row.id);
+    if (handledCallIdsRef.current.size > 200) handledCallIdsRef.current = new Set(Array.from(handledCallIdsRef.current).slice(-100));
     setCallSummary(null); // a fresh ring clears any ended-call summary on screen
     const isGroup = !row.callee_id;
     if (inCallRef.current) {
@@ -2130,7 +2243,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           }
         } catch { /* ignore */ }
       })
-      .subscribe();
+      .on('broadcast', { event: 'video-on' }, () => onRemoteVideoOn())
+      .subscribe((st) => {
+        if (st !== 'SUBSCRIBED') return;
+        // tell the caller this device is ringing (twice — their channel may join a beat later)
+        const ack = () => { if (incomingRef.current?.callId === row.id) signal.send({ type: 'broadcast', event: 'ringing', payload: {} }).catch(() => {}); };
+        ack();
+        setTimeout(ack, 1500);
+      });
     channelsRef.current.push(signal);
     callSignalRef.current = signal;
     // …then ring immediately: the offer travels in the call row itself (no broadcast race)
@@ -2172,7 +2292,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         } catch { /* ignore */ }
       }
     }, 45000);
-  }, [fetchProfile, insertCallNote, joinGroupSignal, answerCall, rejectCall]);
+  }, [fetchProfile, insertCallNote, joinGroupSignal, answerCall, rejectCall, onRemoteVideoOn]);
 
   useEffect(() => {
     if (!me) return;
@@ -2371,6 +2491,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         if (incomingRef.current && row.id === incomingRef.current.callId
             && ['missed', 'declined', 'cancelled', 'ended', 'busy'].includes(row.status)) {
           stopRing();
+          const who = incomingRef.current.caller?.display_name || 'someone';
+          if (row.status === 'missed' || row.status === 'cancelled' || row.status === 'ended') {
+            showToast(`📵 Missed ${row.type} call from ${who}`);
+          }
           setIncomingCall(null);
         }
         const ac = activeCallRef.current;
@@ -2641,7 +2765,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setContactMute, removeContact, blockContact, fetchProfile,
     searchUsers, clearSearch,
     refreshStatuses, addStatus, markStatusViewed,
-    refreshCalls, startCall, answerCall, rejectCall, endCall, startGroupCall,
+    refreshCalls, startCall, answerCall, rejectCall, endCall, startGroupCall, upgradeToVideo,
     switchCamera, toggleSpeaker, subscribePush, pushStatus, mediaElRef, groupPeers,
     dismissMediaGuide, retryMediaGuide,
     setRtcPatch, setToast: showToast,
@@ -2662,7 +2786,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setContactMute, removeContact, blockContact, fetchProfile,
     searchUsers, clearSearch,
     refreshStatuses, addStatus, markStatusViewed,
-    refreshCalls, startCall, answerCall, rejectCall, endCall, startGroupCall,
+    refreshCalls, startCall, answerCall, rejectCall, endCall, startGroupCall, upgradeToVideo,
     switchCamera, toggleSpeaker, subscribePush, pushStatus, mediaElRef, groupPeers,
     dismissMediaGuide, retryMediaGuide,
     setRtcPatch, showToast,

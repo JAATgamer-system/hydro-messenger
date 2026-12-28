@@ -2307,3 +2307,171 @@ button:focus-visible, a:focus-visible, textarea:focus-visible, input:focus-visib
   animation: zpop 0.18s ease;
 }
 @media (prefers-reduced-motion: reduce) { .z-drop-card { animation: none; } }
+
+/* ============================================================ v5.4 — WhatsApp-grade calling */
+/* call screen shell */
+.z-call-screen.v54 { justify-content: flex-end; padding: 0 16px calc(28px + env(safe-area-inset-bottom)); transition: opacity .22s ease, transform .28s cubic-bezier(.2,.8,.2,1); }
+.z-call-screen.v54.minimized { opacity: 0; visibility: hidden; pointer-events: none; transform: scale(.92) translateY(30px); }
+.z-call-screen.v54 .z-call-bg {
+  background:
+    radial-gradient(700px 480px at 50% 12%, color-mix(in srgb, var(--z-accent) 42%, transparent) 0%, transparent 70%),
+    radial-gradient(600px 420px at 85% 100%, rgba(34, 197, 94, 0.16) 0%, transparent 70%),
+    linear-gradient(180deg, #071526 0%, #020617 100%);
+}
+.z-call-backdrop { position: absolute; inset: -40px; z-index: 0; background-size: cover; background-position: center; filter: blur(38px) saturate(1.3) brightness(.45); transform: scale(1.1); }
+.z-call-top {
+  position: absolute; top: 0; left: 0; right: 0; z-index: 8; display: flex; align-items: center; justify-content: space-between;
+  padding: calc(12px + env(safe-area-inset-top)) 14px 12px; gap: 10px;
+  background: linear-gradient(180deg, rgba(2, 6, 23, 0.55), transparent);
+}
+.z-call-top-btn { width: 42px; height: 42px; border-radius: 50%; border: 1px solid rgba(255,255,255,.14); background: rgba(255,255,255,.10); color: #fff; display: flex; align-items: center; justify-content: center; backdrop-filter: blur(12px); transition: background .15s, transform .1s; }
+.z-call-top-btn:hover { background: rgba(255,255,255,.2); }
+.z-call-top-btn:active { transform: scale(.92); }
+.z-call-e2e { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: rgba(255,255,255,.72); letter-spacing: .01em; }
+.z-call-screen.v54 .z-call-quality { position: static; }
+.z-call-top .z-call-e2e { position: absolute; left: 50%; transform: translateX(-50%); white-space: nowrap; pointer-events: none; }
+.z-call-top > .z-call-quality { margin-left: auto; }
+
+/* centred caller block */
+.z-call-screen.v54 .z-call-avatar { position: absolute; top: 18%; left: 0; right: 0; margin: 0; }
+.z-call-rings { position: relative; width: 132px; height: 132px; margin: 0 auto 18px; display: flex; align-items: center; justify-content: center; }
+.z-call-rings .z-avatar { width: 120px !important; height: 120px !important; min-width: 120px !important; font-size: 42px !important; margin: 0 !important; position: relative; z-index: 2; }
+.z-call-rings.live::before, .z-call-rings.live::after {
+  content: ''; position: absolute; inset: 0; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--z-accent) 70%, #fff);
+  animation: zCallRing 2.4s cubic-bezier(.2,.6,.3,1) infinite; z-index: 1;
+}
+.z-call-rings.live::after { animation-delay: 1.2s; }
+@keyframes zCallRing { 0% { transform: scale(.92); opacity: .75; } 100% { transform: scale(1.9); opacity: 0; } }
+.z-call-status { font-variant-numeric: tabular-nums; }
+.z-call-status[data-reconnecting] { color: #fcd34d !important; animation: zpulse 1.2s infinite; }
+.z-call-kind { font-size: 13px !important; opacity: .7; margin-top: 4px !important; }
+
+/* glass control tray with captions */
+.z-call-actions.z-call-tray {
+  margin-top: 0; gap: 14px; padding: 14px 18px 10px; border-radius: 30px; align-items: flex-start;
+  background: rgba(15, 23, 42, 0.5); border: 1px solid rgba(255,255,255,.12);
+  backdrop-filter: blur(22px) saturate(1.4); -webkit-backdrop-filter: blur(22px) saturate(1.4);
+  box-shadow: 0 20px 50px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.08);
+  flex-wrap: nowrap; max-width: calc(100vw - 24px);
+}
+.z-call-ctl { display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 58px; }
+.z-call-ctl-label { font-size: 11.5px; font-weight: 600; color: rgba(255,255,255,.78); white-space: nowrap; }
+.z-call-tray .z-call-btn { width: 56px; height: 56px; }
+.z-call-tray .z-call-btn.reject { width: 56px; height: 56px; box-shadow: 0 8px 22px rgba(239, 68, 68, .45); }
+.z-call-tray .z-call-btn.on { background: rgba(255,255,255,.22); }
+.z-call-tray .z-call-btn:disabled { cursor: not-allowed; }
+.z-call-tray .z-call-btn:focus-visible { outline: 3px solid color-mix(in srgb, var(--z-accent) 70%, #fff); outline-offset: 2px; }
+
+/* 1:1 video stage: big feed + draggable PiP that snaps to corners */
+.z-call-stage-1v1 { background: #000; }
+.z-call-feed { position: absolute; overflow: hidden; background: #0f172a; }
+.z-call-feed.big { inset: 0; z-index: 1; }
+.z-call-feed video { width: 100%; height: 100%; object-fit: cover; display: block; position: static !important; border-radius: 0 !important; box-shadow: none !important; transform: none; }
+.z-call-feed video.mirror, video.z-call-self-preview.mirror { transform: scaleX(-1); }
+.z-call-feed.pip {
+  z-index: 6; width: 116px; height: 164px; border-radius: 18px; cursor: grab; touch-action: none;
+  border: 2px solid rgba(255,255,255,.22); box-shadow: 0 14px 34px rgba(0,0,0,.45);
+  transition: transform .32s cubic-bezier(.2,.8,.2,1);
+}
+.z-call-feed.pip:active { cursor: grabbing; }
+.z-call-feed.pip[data-corner='tr'] { top: calc(72px + env(safe-area-inset-top)); right: 14px; }
+.z-call-feed.pip[data-corner='tl'] { top: calc(72px + env(safe-area-inset-top)); left: 14px; }
+.z-call-feed.pip[data-corner='br'] { bottom: 150px; right: 14px; }
+.z-call-feed.pip[data-corner='bl'] { bottom: 150px; left: 14px; }
+.z-call-feed-off { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; background: radial-gradient(circle at 50% 40%, #1e293b, #020617); color: rgba(255,255,255,.7); font-size: 13px; text-align: center; padding: 8px; }
+.z-call-screen.v54 .z-call-video-label { top: calc(70px + env(safe-area-inset-top)); bottom: auto; display: flex; flex-direction: column; gap: 2px; align-items: center; pointer-events: none; }
+.z-call-screen.v54 .z-call-video-label .z-call-name { font-size: 19px; }
+.z-call-screen.v54 .z-call-video-label .z-call-status { font-size: 13px; font-weight: 600; color: rgba(255,255,255,.8); }
+video.z-call-self-preview { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: 1; opacity: .5; filter: saturate(.9); }
+.z-call-upgrade-pill {
+  position: absolute; left: 0; right: 0; margin: 0 auto; width: fit-content; bottom: 150px; z-index: 7;
+  display: inline-flex; align-items: center; gap: 8px; padding: 10px 16px; border-radius: 999px; border: 1px solid rgba(255,255,255,.2);
+  background: color-mix(in srgb, var(--z-accent) 78%, #000); color: #fff; font-weight: 700; font-size: 13px; white-space: nowrap;
+  box-shadow: 0 10px 28px rgba(0,0,0,.4); animation: zpop .35s cubic-bezier(.2,.8,.2,1);
+}
+
+/* floating mini-call bubble (screen minimised) */
+.z-call-mini.v54 {
+  position: fixed; top: calc(14px + env(safe-area-inset-top)); right: 14px; bottom: auto; z-index: 290;
+  display: flex; align-items: center; gap: 10px; padding: 7px 8px 7px 7px; border-radius: 22px; cursor: pointer;
+  background: rgba(6, 78, 59, .82); color: #fff; border: 1px solid rgba(134, 239, 172, .35);
+  backdrop-filter: blur(18px) saturate(1.4); -webkit-backdrop-filter: blur(18px) saturate(1.4);
+  box-shadow: 0 16px 40px rgba(0,0,0,.35); animation: zpop .3s cubic-bezier(.2,.8,.2,1); max-width: min(360px, calc(100vw - 28px));
+}
+.z-call-mini.v54:hover { background: rgba(6, 95, 70, .9); }
+.z-call-mini-video { width: 54px; height: 72px; border-radius: 14px; object-fit: cover; background: #000; }
+.z-call-mini-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.z-call-mini-name { font-weight: 700; font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.z-call-mini-status { font-size: 12px; color: #bbf7d0; display: inline-flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
+.z-call-mini-status[data-reconnecting] { color: #fde68a; }
+.z-call-mini-dot { width: 7px; height: 7px; border-radius: 50%; background: #4ade80; animation: zpulse 1.2s infinite; }
+.z-call-mini-btn { width: 34px; height: 34px; border-radius: 50%; border: none; background: rgba(255,255,255,.16); color: #fff; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.z-call-mini-btn:hover { background: rgba(255,255,255,.28); }
+.z-call-mini-btn.off { background: #fff; color: #064e3b; }
+.z-call-mini-btn.end { background: var(--z-danger); }
+.z-call-mini-expand { opacity: .7; display: flex; }
+
+/* incoming call — labelled actions + rings */
+.z-call-incoming-actions { display: flex; gap: 64px; position: relative; z-index: 5; margin-bottom: 10px; }
+.z-call-incoming-actions .z-call-btn { width: 68px; height: 68px; }
+.z-call-incoming-actions .z-call-btn.accept { box-shadow: 0 0 0 0 rgba(34,197,94,.6); animation: zAcceptPulse 1.6s infinite; }
+@keyframes zAcceptPulse { 0% { box-shadow: 0 0 0 0 rgba(34,197,94,.55); } 70% { box-shadow: 0 0 0 18px rgba(34,197,94,0); } 100% { box-shadow: 0 0 0 0 rgba(34,197,94,0); } }
+.z-call-quick { position: relative; z-index: 5; display: flex; gap: 10px; margin-bottom: 26px; }
+.z-call-quick button { display: inline-flex; align-items: center; gap: 7px; padding: 9px 16px; border-radius: 999px; border: 1px solid rgba(255,255,255,.18); background: rgba(255,255,255,.1); color: #fff; font-weight: 600; font-size: 13px; backdrop-filter: blur(12px); }
+.z-call-quick button:hover { background: rgba(255,255,255,.2); }
+
+/* sidebar: Calls tab */
+.z-tab { position: relative; }
+.z-tab-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 17px; height: 17px; padding: 0 5px; margin-left: 6px; border-radius: 999px; background: var(--z-danger); color: #fff; font-size: 10.5px; font-weight: 800; vertical-align: 1px; animation: zpop .3s; }
+.z-calls-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px 4px; }
+.z-calls-new { display: inline-flex !important; align-items: center; gap: 7px; padding: 7px 12px !important; font-size: 13px !important; border-radius: 999px !important; }
+.z-calls-new-list { animation: zpop .25s ease; }
+.z-calls-hint { padding: 6px 16px 10px; font-size: 13px; color: var(--z-muted); line-height: 1.5; }
+.z-call-log-row { display: flex; align-items: center; gap: 4px; padding: 2px 10px 2px 4px; border-radius: 14px; margin: 1px 6px; transition: background .15s; }
+.z-call-log-row:hover { background: color-mix(in srgb, var(--z-accent) 8%, transparent); }
+.z-call-log-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 9px 8px; background: none; border: none; color: inherit; text-align: left; cursor: pointer; border-radius: 12px; }
+.z-call-log-row > .z-avatar { margin-left: 8px; }
+.z-call-log-main { flex: 1; min-width: 0; padding-left: 2px; }
+.z-call-log-row:not(:has(.z-call-log-open)) .z-call-log-main { padding: 9px 8px; }
+.z-call-log-sub { display: flex; align-items: center; gap: 5px; font-size: 13px; color: var(--z-muted); margin-top: 2px; }
+.z-call-log-sub svg { color: #22c55e; flex-shrink: 0; }
+.z-call-log-row.missed .z-chat-name, .z-call-log-row.missed .z-call-log-sub, .z-call-log-row.missed .z-call-log-sub svg { color: var(--z-danger); }
+.z-call-log-act { color: var(--z-accent) !important; flex-shrink: 0; }
+.z-call-log-act:disabled { opacity: .4; }
+.z-call-log-group { width: 40px; height: 40px; min-width: 40px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: color-mix(in srgb, var(--z-accent) 16%, transparent); color: var(--z-accent); }
+.z-calls-empty-ic { width: 64px; height: 64px; border-radius: 50%; margin: 0 auto 6px; display: flex; align-items: center; justify-content: center; background: color-mix(in srgb, var(--z-accent) 14%, transparent); color: var(--z-accent); }
+
+@media (max-width: 640px) {
+  .z-call-actions.z-call-tray { gap: 8px; padding: 12px 10px 8px; }
+  .z-call-ctl { min-width: 50px; }
+  .z-call-tray .z-call-btn, .z-call-tray .z-call-btn.reject { width: 50px; height: 50px; }
+  .z-call-feed.pip { width: 96px; height: 136px; }
+  .z-call-incoming-actions { gap: 48px; }
+  .z-call-upgrade-pill { font-size: 12px; max-width: calc(100vw - 32px); overflow: hidden; text-overflow: ellipsis; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .z-call-rings.live::before, .z-call-rings.live::after, .z-call-incoming-actions .z-call-btn.accept, .z-call-mini-dot, .z-call-status[data-reconnecting] { animation: none; }
+  .z-call-screen.v54, .z-call-feed.pip { transition: none; }
+}
+.z-relay-pill { font-size: 11px; font-weight: 800; letter-spacing: .04em; padding: 4px 9px; border-radius: 999px; background: color-mix(in srgb, var(--z-muted) 20%, transparent); color: var(--z-muted); }
+.z-relay-pill.on { background: rgba(34, 197, 94, .16); color: #16a34a; }
+
+/* v5.4 floating action button (chats / contacts) */
+.z-sidebar { position: relative; }
+.z-fab {
+  position: absolute; right: 18px; bottom: calc(18px + env(safe-area-inset-bottom)); z-index: 30;
+  width: 56px; height: 56px; border-radius: 18px; border: none; color: #fff; cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+  background: linear-gradient(135deg, var(--z-accent), color-mix(in srgb, var(--z-accent) 62%, #22c55e));
+  box-shadow: 0 12px 28px color-mix(in srgb, var(--z-accent) 45%, transparent), inset 0 1px 0 rgba(255,255,255,.25);
+  transition: transform .15s cubic-bezier(.2,.8,.2,1), box-shadow .2s; animation: zpop .35s cubic-bezier(.2,.8,.2,1);
+}
+.z-fab:hover { transform: translateY(-2px) scale(1.04); box-shadow: 0 16px 34px color-mix(in srgb, var(--z-accent) 55%, transparent); }
+.z-fab:active { transform: scale(.94); }
+.z-fab:focus-visible { outline: 3px solid color-mix(in srgb, var(--z-accent) 60%, #fff); outline-offset: 3px; }
+@media (prefers-reduced-motion: reduce) { .z-fab { animation: none; transition: none; } }
+.z-sidebar > .z-scroll::after { content: ''; display: block; height: 64px; }
+/* v5.4: on phones the tab bar is fixed to the bottom — float the FAB above it */
+@media (max-width: 640px) {
+  .z-fab { bottom: calc(84px + env(safe-area-inset-bottom)); right: 16px; }
+}

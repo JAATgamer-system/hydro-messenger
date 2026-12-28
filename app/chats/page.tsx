@@ -1,5 +1,5 @@
 'use client';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useApp } from '../../lib/store';
 import Sidebar from '../../components/Sidebar';
@@ -23,6 +23,17 @@ export default function ChatsPage() {
     if (loading) return;
     if (!me) router.replace('/auth');
   }, [me, loading, router]);
+
+  // v5.4: minimise the call screen to a floating bubble (WhatsApp style)
+  const [callMin, setCallMin] = useState(false);
+  useEffect(() => { if (!activeCall) setCallMin(false); }, [activeCall]);
+  useEffect(() => {
+    const show = () => setCallMin(false);
+    const hide = () => setCallMin(true);
+    window.addEventListener('zangi-show-call', show);
+    window.addEventListener('zangi-min-call', hide);
+    return () => { window.removeEventListener('zangi-show-call', show); window.removeEventListener('zangi-min-call', hide); };
+  }, []);
 
   if (loading || !me) {
     return (
@@ -48,8 +59,8 @@ export default function ChatsPage() {
       )}
       <MediaGuideDialog />
       {incomingCall && !activeCall && <IncomingCall />}
-      {activeCall && <ActiveCallScreen />}
-      {activeCall && <CallMiniButton />}
+      {activeCall && <ActiveCallScreen minimized={callMin} onMinimize={() => setCallMin(true)} />}
+      {activeCall && callMin && <CallMiniButton onRestore={() => setCallMin(false)} />}
       <Toast />
       {connStatus !== 'ok' && (
         <div className="z-conn-banner" role="status">

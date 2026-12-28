@@ -2,6 +2,7 @@
 import React, { useState } from 'react';
 import { useApp } from '../lib/store';
 import { supabase } from '../lib/supabase';
+import { copyText } from '../lib/utils';
 import Modal from './Modal';
 import Avatar from './Avatar';
 import { Camera, Copy } from './Icons';
@@ -73,8 +74,7 @@ export default function EditProfileModal({ onClose }: { onClose: () => void }) {
           className="z-btn"
           style={{ fontSize: 13, padding: '7px 14px', display: 'inline-flex', gap: 7, alignItems: 'center' }}
           onClick={() => {
-            navigator.clipboard?.writeText(me?.zangi_number || '');
-            setToast('Hydro number copied');
+            copyText(me?.zangi_number || '').then((ok) => setToast(ok ? 'Hydro number copied' : 'Could not copy — select it manually'));
           }}
         >
           <Copy size={14} />

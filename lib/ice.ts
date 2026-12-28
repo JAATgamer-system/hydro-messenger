@@ -12,6 +12,10 @@ const STUN: RTCIceServer[] = [{
 }];
 
 let cache: { at: number; servers: RTCIceServer[] } | null = null;
+let relayOn: boolean | null = null;
+
+/** true when the server handed out a TURN relay (Metered / static TURN) */
+export function relayEnabled(): boolean | null { return relayOn; }
 
 export async function getIceServers(): Promise<RTCIceServer[]> {
   if (cache && Date.now() - cache.at < 5 * 60_000) return cache.servers;
@@ -24,6 +28,7 @@ export async function getIceServers(): Promise<RTCIceServer[]> {
     if (r.ok) {
       const j = await r.json();
       if (Array.isArray(j.iceServers)) turn = j.iceServers;
+      relayOn = !!j.relay;
     }
   } catch { /* offline / slow — STUN-only is still a valid config */ }
   const servers = turn.length ? [...STUN, ...turn] : STUN;

@@ -40,6 +40,21 @@ export default function Composer({ chatId }: { chatId: string }) {
     return () => window.removeEventListener('zangi-reply', handler as EventListener);
   }, []);
 
+  // v5.4: external draft injection (e.g. "Reply with message" from the ringing screen)
+  useEffect(() => {
+    const onSet = (e: Event) => {
+      const d = (e as CustomEvent<{ chatId: string; text: string }>).detail;
+      if (!d || d.chatId !== chatId) return;
+      setText(d.text);
+      requestAnimationFrame(() => {
+        const ta = taRef.current;
+        if (ta) { ta.focus(); ta.setSelectionRange(d.text.length, d.text.length); ta.style.height = 'auto'; ta.style.height = `${Math.min(ta.scrollHeight, 120)}px`; }
+      });
+    };
+    window.addEventListener('zangi-set-draft', onSet);
+    return () => window.removeEventListener('zangi-set-draft', onSet);
+  }, [chatId]);
+
   useEffect(() => {
     setReply(null);
     let saved = '';

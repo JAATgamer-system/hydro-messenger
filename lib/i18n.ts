@@ -10,6 +10,7 @@ type Dict = Record<string, string>;
 
 const en: Dict = {
   chats: 'Chats',
+  calls: 'Calls',
   contacts: 'Contacts',
   settings: 'Settings',
   search: 'Search chats, contacts or Hydro number…',
@@ -57,6 +58,7 @@ const en: Dict = {
 
 const hi: Dict = {
   chats: 'चैट',
+  calls: 'कॉल',
   contacts: 'संपर्क',
   settings: 'सेटिंग्स',
   search: 'चैट, संपर्क या ज़ांगी नंबर खोजें…',

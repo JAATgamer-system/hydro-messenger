@@ -3,11 +3,12 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useApp } from '../../lib/store';
 import { supabase } from '../../lib/supabase';
 import { APP_VERSION, RELEASE_NOTES } from '../../lib/version';
+import { copyText } from '../../lib/utils';
 import { LANGS } from '../../lib/i18n';
 import {
   Bell, Shield, Database, Monitor, HelpCircle,
   Info, KeyRound, Trash2, Check, Copy, LogOut, Eye, EyeOff, MessageSquare,
-  Clock, Users, Volume2, ChevronRight, Video, Mic, Play, Download, Phone, Zap, PhoneIncoming,
+  Clock, Users, Volume2, ChevronRight, Video, Mic, Play, Download, Phone, Zap, PhoneIncoming, Globe,
 } from '../Icons';
 import { playMsg } from '../../lib/sfx';
 
@@ -527,8 +528,8 @@ export function HelpScreen() {
       <Section label="Still need help?">
         <Row
           icon={<HelpCircle size={18} />} title="Email support"
-          sub="support@zangi-clone.app"
-          onClick={() => { navigator.clipboard?.writeText('support@zangi-clone.app'); setToast('Support email copied'); }}
+          sub="support@hydro-messenger.app"
+          onClick={() => { copyText('support@hydro-messenger.app').then((ok) => setToast(ok ? 'Support email copied' : 'Could not copy')); }}
           right={<Copy size={16} style={{ color: 'var(--z-muted)' }} />}
         />
       </Section>
@@ -549,7 +550,7 @@ export function AboutScreen() {
         <div className="z-about-ver">Version {APP_VERSION}</div>
         <button
           className="z-btn sm"
-          onClick={() => { navigator.clipboard?.writeText(APP_VERSION); setToast('Version copied'); }}
+          onClick={() => { copyText(APP_VERSION).then((ok) => setToast(ok ? 'Version copied' : 'Could not copy')); }}
         >
           <Copy size={14} style={{ marginRight: 6 }} /> Copy version
         </button>
@@ -796,6 +797,14 @@ export function VoiceVideoScreen() {
   const [level, setLevel] = useState<number | null>(null);
   const meterRef = useRef<number | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const [relay, setRelay] = useState<boolean | null>(null);
+  useEffect(() => {
+    let alive = true;
+    fetch('/api/ice-servers', { cache: 'no-store' }).then((r) => r.json())
+      .then((j) => { if (alive) setRelay(!!j?.relay); })
+      .catch(() => { if (alive) setRelay(false); });
+    return () => { alive = false; };
+  }, []);
 
   const refreshDevices = async () => {
     try {
@@ -945,6 +954,16 @@ export function VoiceVideoScreen() {
           icon={<Play size={18} />} title="Test speaker"
           sub="Plays a short test tone"
           onClick={testSpeaker}
+        />
+      </Section>
+
+      <Section label="Network">
+        <Row
+          icon={<Globe size={18} />} title="Call relay (TURN)"
+          sub={relay === null ? 'Checking…' : relay
+            ? 'On — calls connect on any network, including mobile data'
+            : 'Off — direct peer-to-peer only (some mobile networks may fail)'}
+          right={<span className={`z-relay-pill${relay ? ' on' : ''}`}>{relay === null ? '…' : relay ? 'ON' : 'OFF'}</span>}
         />
       </Section>
 

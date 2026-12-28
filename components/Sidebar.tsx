@@ -2,18 +2,19 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../lib/store';
 import { APP_VERSION } from '../lib/version';
-import { formatChatTime, timeAgo, cx } from '../lib/utils';
+import { formatChatTime, timeAgo, cx, copyText } from '../lib/utils';
 import {
   Search, Plus, MessageCircle, Settings, LogOut, User, Users, Lock, Shield,
   Copy, Camera, Play, History, HelpCircle, Info,
   ChevronDown, X, Pin, VolumeX, Archive, Star, Keyboard, Bell, Eye, Palette,
 } from './Icons';
 import Avatar from './Avatar';
+import CallsPanel, { useMissedCallBadge } from './CallsPanel';
 import Modal from './Modal';
 import CreateGroupModal from './CreateGroupModal';
 import AddContactModal from './AddContactModal';
 
-type Tab = 'chats' | 'contacts' | 'settings';
+type Tab = 'chats' | 'calls' | 'contacts' | 'settings';
 
 // icon aliases for settings rows (kept local to avoid import churn)
 const KeyRoundIcon = () => <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 2l-2 2"/><path d="M11.4 9.6a5.5 5.5 0 1 0-7.8 7.8 5.5 5.5 0 0 0 7.8-7.8z"/><path d="M11.4 9.6 15.5 7.5"/></svg>;
@@ -40,6 +41,7 @@ export default function Sidebar() {
   } = app;
 
   const [tab, setTab] = useState<Tab>('chats');
+  const missedCalls = useMissedCallBadge();
   const [query, setQuery] = useState('');
   const [menuOpen, setMenuOpen] = useState(false);
   const [showGroup, setShowGroup] = useState(false);
@@ -161,6 +163,10 @@ export default function Sidebar() {
       {/* tabs */}
       <div className="z-tabs">
         <button className={cx('z-tab', tab === 'chats' && 'active')} onClick={() => setTab('chats')}>{t('chats')}</button>
+        <button className={cx('z-tab', tab === 'calls' && 'active')} onClick={() => setTab('calls')}>
+          {t('calls')}
+          {missedCalls > 0 && tab !== 'calls' && <span className="z-tab-badge" title={`${missedCalls} missed`}>{missedCalls}</span>}
+        </button>
         <button className={cx('z-tab', tab === 'contacts' && 'active')} onClick={() => setTab('contacts')}>{t('contacts')}</button>
         <button className={cx('z-tab', tab === 'settings' && 'active')} onClick={() => setTab('settings')}>{t('settings')}</button>
       </div>
@@ -320,6 +326,8 @@ export default function Sidebar() {
           })}
           <div style={{ height: 20 }} />
         </div>
+      ) : tab === 'calls' ? (
+        <CallsPanel />
       ) : tab === 'contacts' ? (
         <div className="z-scroll">
           <div style={{ padding: '12px 16px' }}>
@@ -385,8 +393,7 @@ export default function Sidebar() {
             icon={<Copy size={18} />}
             label="Copy Hydro number"
             onClick={() => {
-              navigator.clipboard?.writeText(me?.zangi_number || '');
-              setToast('Hydro number copied');
+              copyText(me?.zangi_number || '').then((ok) => setToast(ok ? 'Hydro number copied' : 'Could not copy — select it manually'));
             }}
           />
           <SettingRow icon={<KeyRoundIcon />} label={t('changePassword')} sub="Update your password" onClick={() => openScreen('password')} />
@@ -420,6 +427,17 @@ export default function Sidebar() {
         </div>
       )}
 
+      {/* v5.4 WhatsApp-style floating action button */}
+      {!searching && (tab === 'chats' || tab === 'contacts') && (
+        <button
+          className="z-fab"
+          title={tab === 'chats' ? 'New chat' : 'Add contact'}
+          aria-label={tab === 'chats' ? 'New chat' : 'Add contact'}
+          onClick={() => (tab === 'chats' ? openScreen('new-chat') : setShowAddContact(true))}
+        >
+          {tab === 'chats' ? <MessageCircle size={22} /> : <Plus size={22} />}
+        </button>
+      )}
       {showGroup && <CreateGroupModal onClose={() => setShowGroup(false)} />}
       {showAddContact && <AddContactModal onClose={() => setShowAddContact(false)} />}
       {statusViewerIdx !== null && others[statusViewerIdx] && (

@@ -1,7 +1,7 @@
 'use client';
 import React, { useMemo, useState } from 'react';
 import { useApp } from '../lib/store';
-import { timeAgo, formatFileSize } from '../lib/utils';
+import { timeAgo, formatFileSize, copyText } from '../lib/utils';
 import Avatar from './Avatar';
 import Modal from './Modal';
 import { ConfirmDialog } from './dialogs';
@@ -50,8 +50,7 @@ export default function ProfileView({ onClose, chatId, onAddMembers }: Props) {
   const lastSeen = otherUser ? lastSeenMap[otherUser.id] || otherUser.last_seen : null;
 
   const copyNumber = (num: string) => {
-    navigator.clipboard?.writeText(num);
-    setToast('Hydro number copied');
+    copyText(num).then((ok) => setToast(ok ? 'Hydro number copied' : 'Could not copy — select it manually'));
   };
 
   return (

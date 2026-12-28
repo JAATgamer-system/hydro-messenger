@@ -1,9 +1,13 @@
 {
-  "version": "5.3.0",
+  "version": "5.4.0",
   "notes": [
-    "Delivery you can see — ticks now show the whole journey: clock while queued, single tick sent, double tick delivered, blue double tick read",
-    "Offline queue — send with no connection and your message waits politely, then flies out the instant you're back (it even survives a reload)",
-    "Drag & drop — drop images and files straight into the conversation",
-    "Faster, safer database — new delivery-tracking table locked down with row-level security, fresh performance indexes, and an automatic expired-message cleaner"
+    "Calls tab — every call in one place: missed calls in red with a badge, direction arrows, durations, Missed filter, one-tap call back and a New call picker",
+    "Real call status like WhatsApp — Calling… until their phone actually rings, then Ringing…, a live timer, and Reconnecting… if the network drops",
+    "Switch a voice call to video mid-call — either person taps the camera; the other side gets a one-tap ‘Turn on your camera’ prompt",
+    "Draggable self-view — drag your picture to any corner, tap it to swap big and small",
+    "Minimise any call to a floating bubble with live video, mute and hang up — keep chatting while you talk",
+    "New call screens — blurred-photo backdrop, pulsing rings, labelled controls, and ‘Reply with message’ when you can’t pick up",
+    "Calls across mobile networks — relay (TURN) support, with live status in Settings → Voice and video",
+    "Fixes — your chosen microphone and camera are now really used in calls, and Copy buttons no longer fail when clipboard access is blocked"
   ]
 }
